@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "WhatMeListenTo",
+  "version": "1.0.0",
+  "description": "Displays the current song you're listening to in an browser source in OBS.",
+
+  "permissions": ["tabs"],
+
+  "host_permissions": ["https://music.youtube.com/*"],
+
+  "background": {
+    "service_worker": "background.js"
+  },
+
+  "content_scripts": [
+    {
+      "matches": ["https://music.youtube.com/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

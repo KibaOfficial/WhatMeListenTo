@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WhoMeListenTo - Now Playing</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: transparent;
+      overflow: hidden;
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-end;
+      justify-content: flex-start;
+      padding: 20px;
+    }
+
+    .now-playing {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 16px 24px 16px 16px;
+      background: rgba(0, 0, 0, 0.7);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+      border-radius: 16px;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+      max-width: 420px;
+      opacity: 0;
+      transform: translateY(20px);
+      transition: all 0.4s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    .now-playing.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .now-playing.hidden {
+      opacity: 0;
+      transform: translateY(20px);
+    }
+
+    .album-art {
+      width: 72px;
+      height: 72px;
+      border-radius: 10px;
+      object-fit: cover;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+      flex-shrink: 0;
+    }
+
+    .track-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      min-width: 0;
+      flex: 1;
+    }
+
+    .track-title {
+      font-size: 18px;
+      font-weight: 600;
+      color: #ffffff;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .track-artist {
+      font-size: 14px;
+      color: rgba(255, 255, 255, 0.7);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .equalizer {
+      display: flex;
+      align-items: flex-end;
+      gap: 3px;
+      height: 24px;
+      margin-left: 8px;
+    }
+
+    .eq-bar {
+      width: 4px;
+      background: linear-gradient(to top, #1db954, #1ed760);
+      border-radius: 2px;
+      animation: equalize 0.8s ease-in-out infinite;
+    }
+
+    .eq-bar:nth-child(1) { animation-delay: 0s; }
+    .eq-bar:nth-child(2) { animation-delay: 0.2s; }
+    .eq-bar:nth-child(3) { animation-delay: 0.4s; }
+    .eq-bar:nth-child(4) { animation-delay: 0.1s; }
+    .eq-bar:nth-child(5) { animation-delay: 0.3s; }
+
+    .equalizer.paused .eq-bar {
+      animation-play-state: paused;
+      height: 6px !important;
+    }
+
+    @keyframes equalize {
+      0%, 100% { height: 8px; }
+      50% { height: 24px; }
+    }
+
+    .now-playing-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 1.5px;
+      color: rgba(255, 255, 255, 0.5);
+      margin-bottom: 2px;
+    }
+
+    /* Connection status indicator */
+    .status {
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      padding: 6px 12px;
+      border-radius: 20px;
+      font-size: 11px;
+      font-weight: 500;
+      opacity: 0.8;
+      transition: all 0.3s ease;
+    }
+
+    .status.connected {
+      background: rgba(29, 185, 84, 0.3);
+      color: #1db954;
+      border: 1px solid rgba(29, 185, 84, 0.5);
+    }
+
+    .status.disconnected {
+      background: rgba(255, 107, 107, 0.3);
+      color: #ff6b6b;
+      border: 1px solid rgba(255, 107, 107, 0.5);
+    }
+
+    .status.connecting {
+      background: rgba(255, 193, 7, 0.3);
+      color: #ffc107;
+      border: 1px solid rgba(255, 193, 7, 0.5);
+    }
+  </style>
+</head>
+<body>
+  <div class="status disconnected" id="status">Disconnected</div>
+
+  <div class="now-playing" id="nowPlaying">
+    <img class="album-art" id="albumArt" src="" alt="Album Art">
+    <div class="track-info">
+      <div class="now-playing-label">Now Playing</div>
+      <div class="track-title" id="trackTitle">Waiting for track...</div>
+      <div class="track-artist" id="trackArtist">—</div>
+    </div>
+    <div class="equalizer" id="equalizer">
+      <div class="eq-bar"></div>
+      <div class="eq-bar"></div>
+      <div class="eq-bar"></div>
+      <div class="eq-bar"></div>
+      <div class="eq-bar"></div>
+    </div>
+  </div>
+
+  <script>
+    // ========== DOM ELEMENTS ==========
+    const nowPlaying = document.getElementById("nowPlaying");
+    const albumArt = document.getElementById("albumArt");
+    const trackTitle = document.getElementById("trackTitle");
+    const trackArtist = document.getElementById("trackArtist");
+    const equalizer = document.getElementById("equalizer");
+    const statusEl = document.getElementById("status");
+
+    // ========== STATE ==========
+    let currentTrack = null;
+
+    // ========== OBS BROWSER EVENT LISTENER ==========
+    // Events sent via CallVendorRequest to obs-browser are received here
+    window.addEventListener("whomelistento_track", function(event) {
+      console.log("[Overlay] Received track event:", event.detail);
+      const track = event.detail;
+      if (track) {
+        updateTrack(track);
+        setStatus("connected");
+      }
+    });
+
+    // ========== UI UPDATES ==========
+    function updateTrack(track) {
+      if (!track) return;
+
+      currentTrack = track;
+
+      // Update text
+      trackTitle.textContent = track.title || "Unknown Title";
+      trackArtist.textContent = track.artist || "Unknown Artist";
+
+      // Update album art
+      if (track.albumArt) {
+        albumArt.src = track.albumArt;
+        albumArt.style.display = "block";
+      } else {
+        albumArt.style.display = "none";
+      }
+
+      // Update equalizer animation based on play state
+      if (track.isPlaying) {
+        equalizer.classList.remove("paused");
+      } else {
+        equalizer.classList.add("paused");
+      }
+
+      // Show/hide overlay based on play state
+      if (track.title && track.title !== "Unknown Title") {
+        nowPlaying.classList.add("visible");
+        nowPlaying.classList.remove("hidden");
+      }
+      
+      // Hide when not playing (optional - comment out if you want it always visible)
+      // if (!track.isPlaying) {
+      //   nowPlaying.classList.remove("visible");
+      //   nowPlaying.classList.add("hidden");
+      // }
+    }
+
+    function setStatus(state) {
+      statusEl.className = "status " + state;
+      statusEl.textContent = state.charAt(0).toUpperCase() + state.slice(1);
+      
+      // Auto-hide status after receiving first event
+      if (state === "connected") {
+        setTimeout(() => {
+          statusEl.style.opacity = "0";
+        }, 3000);
+      }
+    }
+
+    // ========== INIT ==========
+    console.log("[Overlay] WhoMeListenTo overlay ready, waiting for events...");
+    setStatus("connecting");
+    
+    // Check if we're in OBS
+    if (typeof window.obsstudio !== "undefined") {
+      console.log("[Overlay] Running inside OBS Browser Source");
+      setStatus("connected");
+    } else {
+      console.log("[Overlay] Not running in OBS - events won't be received here");
+      // For testing outside OBS, show a message
+      statusEl.textContent = "Open in OBS";
+    }
+  </script>
+</body>
+</html>
